@@ -1,0 +1,13 @@
+{
+  "name": "bruno/database-diradamento",
+  "description": "Boas práticas de banco de dados com exemplos testados (exemplos em PHP)",
+  "type": "project",
+  "require": {
+    "php": ">=8.2",
+    "ext-pdo": "*",
+    "ext-mongodb": "*",
+    "ext-redis": "*",
+    "ext-memcached": "*",
+    "mongodb/mongodb": "^2.0"
+  }
+}

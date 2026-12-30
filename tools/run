@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Roda um exemplo de src/ contra os bancos do docker-compose.
+#
+#   tools/run src/race_conditions/select_for_update/postgresql/01_fila.sql
+#   tools/run -e src/indexing/partial_indexes/mysql/01_indice.sql     # -e: mostra cada comando
+#   tools/run src/cached_data/cache_aside/go/main.go
+#
+# O tipo do exemplo sai do caminho e da extensão:
+#   .../postgresql/*.sql   psql no container (ou tools/sessions.py, se o arquivo tem "-- @sessao")
+#   .../mysql/*.sql        mysql no container (idem)
+#   .../mongodb/*.js       mongosh no container
+#   *.go *.py *.ts *.php   programa na linguagem (PHP roda no container "php")
+#
+# Um arquivo .sql com a linha "-- servico: postgres18" roda no PostgreSQL 18.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+echo_sql=0
+if [[ "${1:-}" == "-e" ]]; then echo_sql=1; shift; fi
+file="${1:?uso: tools/run [-e] <arquivo>}"
+[[ -f "$file" ]] || { echo "arquivo não encontrado: $file" >&2; exit 2; }
+rel="$(realpath --relative-to="$ROOT" "$file")"
+
+compose=(docker compose --progress quiet)
+
+case "$rel" in
+  *.sql)
+    if [[ "$rel" == */postgresql/* ]]; then
+      service=postgres
+      if grep -qE '^-- servico: *postgres18' "$rel"; then
+        service=postgres18
+        export PG_PORT="${PG18_PORT:-55433}"
+      fi
+      if grep -qE '^\s*-- *@[a-zA-Z]' "$rel"; then
+        exec uv run --quiet tools/sessions.py --engine postgresql "$rel"
+      fi
+      flags=(-X -q -v ON_ERROR_STOP=1)
+      [[ $echo_sql == 1 ]] && flags+=(-e)
+      exec "${compose[@]}" exec -T -w /repo "$service" psql -U lab -d lab "${flags[@]}" -f "$rel"
+    elif [[ "$rel" == */mysql/* ]]; then
+      if grep -qE '^\s*-- *@[a-zA-Z]' "$rel"; then
+        exec uv run --quiet tools/sessions.py --engine mysql "$rel"
+      fi
+      flags=(--table --comments)
+      [[ $echo_sql == 1 ]] && flags+=(-v)
+      exec "${compose[@]}" exec -T -w /repo -e MYSQL_PWD=lab mysql \
+        mysql -uroot "${flags[@]}" lab -e "source $rel"
+    else
+      echo "arquivo .sql fora de postgresql/ ou mysql/: $rel" >&2; exit 2
+    fi
+    ;;
+  */mongodb/*.js)
+    exec "${compose[@]}" exec -T -w /repo mongodb mongosh --quiet lab "$rel"
+    ;;
+  *.go)
+    # -mod=readonly: a pasta vendor/ do Composer na raiz faria o Go entrar em
+    # modo vendor e recusar as dependências do go.mod.
+    cd "$(dirname "$rel")" && exec env GOFLAGS=-mod=readonly go run .
+    ;;
+  *.py)
+    exec uv run --quiet "$rel"
+    ;;
+  *.ts)
+    exec npx --no-install tsx "$rel"
+    ;;
+  *.php)
+    exec "${compose[@]}" --profile php run --rm -T php php "$rel"
+    ;;
+  *)
+    echo "não sei rodar: $rel" >&2; exit 2
+    ;;
+esac

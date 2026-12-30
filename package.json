@@ -1,0 +1,23 @@
+{
+  "name": "database-diradamento",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Boas práticas de banco de dados com exemplos testados (PostgreSQL, MySQL, MongoDB, Redis, Memcached)",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "memjs": "^1.3.2",
+    "mongodb": "^6.12.0",
+    "mysql2": "^3.12.0",
+    "pg": "^8.13.1",
+    "redis": "^4.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

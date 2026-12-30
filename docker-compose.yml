@@ -1,0 +1,152 @@
+# Bancos descartáveis para rodar os exemplos de src/.
+#
+#   docker compose up -d --wait          # sobe PostgreSQL 16 e 18, MySQL 8.4, MongoDB 8, Redis 7 e Memcached 1.6
+#   docker compose --profile php build php                  # imagem PHP com as extensões usadas nos exemplos
+#   docker compose down -v               # apaga tudo, inclusive os dados
+#
+# O PostgreSQL 18 só atende os exemplos marcados com "-- servico: postgres18".
+#
+# As portas publicadas ficam fora das portas padrão para não colidir com
+# bancos que já rodam na máquina. Todas podem ser trocadas por variável de
+# ambiente (PG_PORT, PG18_PORT, MYSQL_PORT, MONGO_PORT, REDIS_PORT,
+# MEMCACHED_PORT); tools/ e os exemplos leem as mesmas variáveis.
+#
+# O repositório é montado em /repo (somente leitura) dentro dos bancos, para
+# psql, mysql e mongosh rodarem os arquivos de src/ pelo caminho.
+#
+# Credenciais de laboratório: usuário "lab", senha "lab", banco "lab"
+# (no MySQL, root/lab). Nunca reutilize fora deste repositório.
+
+name: database-diradamento
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+      POSTGRES_DB: lab
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    ports:
+      - "${PG_PORT:-55432}:5432"
+    volumes:
+      - .:/repo:ro
+    shm_size: 512mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d lab"]
+      interval: 30s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+
+  postgres18:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+      POSTGRES_DB: lab
+    ports:
+      - "${PG18_PORT:-55433}:5432"
+    volumes:
+      - .:/repo:ro
+    shm_size: 512mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d lab"]
+      interval: 30s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: lab
+      MYSQL_DATABASE: lab
+      MYSQL_USER: lab
+      MYSQL_PASSWORD: lab
+    command: ["mysqld", "--local-infile=1"]
+    ports:
+      - "${MYSQL_PORT:-53306}:3306"
+    volumes:
+      - .:/repo:ro
+    healthcheck:
+      # -h 127.0.0.1 força TCP: o servidor temporário da inicialização só
+      # atende por socket e não deve contar como pronto.
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -uroot -plab -e 'SELECT 1' lab >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+      start_interval: 2s
+
+  mongodb:
+    image: mongo:8
+    # Replica set de um nó: transação multi-documento exige replica set.
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "1"]
+    # O limite de conexões do mongod sai do limite de arquivos abertos do
+    # processo (40% dele). Fixar o valor aqui dá o mesmo limite em qualquer
+    # máquina (1.638 conexões) e deixa folga para os arquivos de dados: com
+    # o padrão de 1.024 de alguns hosts, um banco cheio de coleções fica sem
+    # descritores quando as conexões lotam.
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 4096
+    ports:
+      - "${MONGO_PORT:-57017}:27017"
+    volumes:
+      - .:/repo:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --eval "try { rs.status().ok } catch (e) {
+          rs.initiate({_id:'rs0', members:[{_id:0, host:'localhost:27017'}]}).ok }"
+          | grep -q 1
+          && mongosh --quiet --eval "db.hello().isWritablePrimary" | grep -q true
+      # Cada chamada do mongosh gasta perto de um segundo de CPU: conferir
+      # de 2 em 2 s só enquanto sobe, e de 30 em 30 s depois.
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+      start_interval: 2s
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-56379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  memcached:
+    image: memcached:1.6-alpine
+    ports:
+      - "${MEMCACHED_PORT:-51211}:11211"
+
+  # PHP com pdo_pgsql, pdo_mysql, mongodb, redis e memcached. Só é
+  # construído e usado pelos exemplos em php/ (tools/run cuida disso).
+  php:
+    build: ./docker/php
+    image: database-diradamento-php:local
+    profiles: ["php"]
+    working_dir: /repo
+    volumes:
+      - .:/repo
+    environment:
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MONGO_URL: "mongodb://mongodb:27017/?directConnection=true"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      MEMCACHED_HOST: memcached
+      MEMCACHED_PORT: "11211"

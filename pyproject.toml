@@ -1,0 +1,20 @@
+[project]
+name = "database-diradamento"
+version = "0.1.0"
+description = "Boas práticas de banco de dados com exemplos testados (PostgreSQL, MySQL, MongoDB, Redis, Memcached)"
+requires-python = ">=3.11"
+dependencies = [
+  # tools/sessions.py e exemplos Python de PostgreSQL
+  "psycopg[binary]>=3.2",
+  "psycopg-pool>=3.2",
+  # MySQL
+  "pymysql>=1.1",
+  # MongoDB
+  "pymongo>=4.10",
+  # cache
+  "redis>=5.2",
+  "pymemcache>=4.0",
+]
+
+[tool.uv]
+package = false

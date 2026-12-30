@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Roda todos os exemplos de src/ (ou só dos diretórios passados) e resume.
+#
+#   tools/verify                              # tudo
+#   tools/verify src/race_conditions          # um assunto
+#   tools/verify -v src/indexing/partial_indexes   # -v: mostra a saída do que falhar
+#
+# São exemplos: os .sql em postgresql/ e mysql/, os .js em mongodb/ e os
+# main.go, main.py, main.ts e main.php. Arquivo que começa com "_" é
+# apoio (carga de dados, funções auxiliares) e não roda sozinho. Dentro
+# de uma pasta os arquivos rodam em ordem alfabética, por isso a numeração.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+verbose=0
+if [[ "${1:-}" == "-v" ]]; then verbose=1; shift; fi
+targets=("$@"); [[ ${#targets[@]} -eq 0 ]] && targets=(src)
+
+logs="$(mktemp -d "${TMPDIR:-/tmp}/verify.XXXXXX")"
+mapfile -t files < <(
+  find "${targets[@]}" -type f \
+    \( -path '*/postgresql/*.sql' -o -path '*/mysql/*.sql' -o -path '*/mongodb/*.js' \
+       -o -name 'main.go' -o -name 'main.py' -o -name 'main.ts' -o -name 'main.php' \) \
+    ! -name '_*' ! -path '*/node_modules/*' ! -path '*/vendor/*' | sort
+)
+
+passed=0; failed=()
+for file in "${files[@]}"; do
+  log="$logs/$(echo "$file" | tr '/' '_').log"
+  start=$(date +%s.%N)
+  if tools/run "$file" >"$log" 2>&1; then
+    passed=$((passed + 1)); mark="✔"
+  else
+    failed+=("$file"); mark="✘"
+  fi
+  printf '%s %6.1fs  %s\n' "$mark" "$(echo "$(date +%s.%N) - $start" | bc)" "$file"
+  if [[ $mark == "✘" && $verbose == 1 ]]; then sed 's/^/      /' "$log" | tail -40; fi
+done
+
+echo
+echo "${passed} de ${#files[@]} exemplos passaram (saídas em $logs)"
+if [[ ${#failed[@]} -gt 0 ]]; then
+  printf 'falharam:\n'; printf '  %s\n' "${failed[@]}"
+  exit 1
+fi

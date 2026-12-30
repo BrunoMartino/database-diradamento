@@ -1,0 +1,40 @@
+# Rascunhos e decisões locais: não vão para o repositório
+schizzo/
+
+# Dependências instaladas
+node_modules/
+vendor/
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Node / TypeScript
+dist/
+*.tsbuildinfo
+npm-debug.log*
+
+# Go
+/bin/
+*.test
+
+# Ambiente e segredos
+.env
+.env.*
+!.env.example
+
+# Editores, sistema operacional e agentes
+.DS_Store
+Thumbs.db
+.idea/
+.cursor/
+.claude/
+my_docs/
+
+# Dumps e dados gerados localmente
+*.dump
+*.sql.gz
